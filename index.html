@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Bolt Bazaar">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
@@ -25,7 +25,10 @@ button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:poin
 button:focus-visible,textarea:focus-visible{outline:3px solid #fff;outline-offset:2px}
 svg{display:block;width:1.5em;height:1.5em;fill:currentColor}
 [hidden]{display:none!important}
-#sa{position:fixed;visibility:hidden;padding-top:var(--st);padding-bottom:var(--sb)}
+#edge{display:none}
+/* iPhone Home Screen app: a solid bar at the very top gives the status bar its colour. Without it iOS 26 and later blurs the top of the page. */
+@supports (-webkit-touch-callout:none){@media (display-mode:standalone){:root{--st:max(env(safe-area-inset-top,0px),12px)}html,body{height:100vh}#edge{display:block;position:fixed;top:0;left:0;right:0;height:12px;background-color:var(--edge,#E23B3B);z-index:80}}}
+#sa{position:fixed;inset:0;visibility:hidden;pointer-events:none;z-index:-1;padding-top:var(--st);padding-bottom:var(--sb)}
 .btn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:52px;padding:6px 20px 10px;border-radius:14px;font-weight:800;font-size:19px;background:var(--b,var(--cream));color:var(--c,var(--ink));box-shadow:0 5px 0 var(--e,#C9A868),0 9px 14px rgba(0,0,0,.25);transition:transform .08s,box-shadow .08s}
 .btn:active{transform:translateY(4px);box-shadow:0 1px 0 var(--e,#C9A868),0 2px 5px rgba(0,0,0,.25)}
 .btn.red{--b:var(--chili);--c:#fff;--e:var(--chili2)}.btn.sun{--b:var(--sun);--e:var(--sun2)}.btn.leaf{--b:var(--leaf);--c:#fff;--e:var(--leaf2)}
@@ -45,6 +48,7 @@ svg{display:block;width:1.5em;height:1.5em;fill:currentColor}
 </head>
 <body>
 <div id="sa"></div>
+<div id="edge"></div>
 <canvas id="cv" aria-label="Puzzle board"></canvas>
 
 <style>
@@ -1038,10 +1042,15 @@ const EXPERT = [
 function hexRGB(h) { return [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); }
 function shade(h, k) { const t = k > 0 ? 255 : 0, a = Math.abs(k); return 'rgb(' + hexRGB(h).map(v => Math.round(v + (t - v) * a)).join(',') + ')'; }
 function rgba(h, a) { return 'rgba(' + hexRGB(h).join(',') + ',' + a + ')'; }
-function trace(g, pts, hole, dx = 0, dy = 0) {
-  g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0] + dx, p[1] + dy) : g.moveTo(p[0] + dx, p[1] + dy)); g.closePath();
-  if (hole) { for (let i = hole.length - 1; i >= 0; i--) { const p = hole[i]; i === hole.length - 1 ? g.moveTo(p[0] + dx, p[1] + dy) : g.lineTo(p[0] + dx, p[1] + dy); } g.closePath(); }
+/* Shapes are lists of points. Gentle corners become curves, so circles and rounded edges stay smooth at any size; real corners stay sharp. */
+function ring(g, a, dx, dy) {
+  const n = a.length; let first = true; const go = (x, y) => { first ? g.moveTo(x + dx, y + dy) : g.lineTo(x + dx, y + dy); first = false; };
+  for (let i = 0; i < n; i++) {
+    const p = a[(i + n - 1) % n], v = a[i], q = a[(i + 1) % n], ax = v[0] - p[0], ay = v[1] - p[1], bx = q[0] - v[0], by = q[1] - v[1], A = Math.hypot(ax, ay) || 1, B = Math.hypot(bx, by) || 1;
+    if ((ax * bx + ay * by) / A / B < .74) { go(v[0], v[1]); continue; } const m = Math.min(A, B) / 2; go(v[0] - ax / A * m, v[1] - ay / A * m); g.quadraticCurveTo(v[0] + dx, v[1] + dy, v[0] + bx / B * m + dx, v[1] + by / B * m + dy);
+  } g.closePath();
 }
+function trace(g, pts, hole, dx = 0, dy = 0) { g.beginPath(); ring(g, pts, dx, dy); if (hole) ring(g, hole.slice().reverse(), dx, dy); }
 /* A plate looks like painted cut-out wood: side edge, face, soft light from top left */
 function paintPlate(g, pl, seed = 0, flat = false) {
   const col = PAINT[pl.col], [x0, y0, x1, y1] = pl.bb;
@@ -1147,7 +1156,7 @@ function paintToy(g, L, cx, cy, k, o = {}) {
    SAVE — one JSON record in localStorage, versioned, with a
    checksum on export codes. Falls back to memory if blocked.
    ============================================================ */
-const VERSION = '1.5', SAVE_KEY = 'boltbazaar.save', SAVE_V = 1, SLOT_KEY = 'boltbazaar.slot', PLAYERS = 3, BEFORE_KEY = 'boltbazaar.before';
+const VERSION = '1.5.1', SAVE_KEY = 'boltbazaar.save', SAVE_V = 1, SLOT_KEY = 'boltbazaar.slot', PLAYERS = 3, BEFORE_KEY = 'boltbazaar.before';
 const TOOLS = {
   drill: { name: 'Drill', price: 80, at: 4, text: 'Adds 1 more hole to the tray for this level.' },
   box: { name: 'Extra box', price: 100, at: 6, text: 'Opens the 4th box for this level.' },
@@ -1166,7 +1175,7 @@ const Store = {
   erase(n) { delete Store.mem[n]; try { localStorage.removeItem(Store.key(n)); } catch (e) { } if (Store.copy) Store.copy(Store.key(n), null); },
   fresh() {
     return { v: SAVE_V, rev: 0, coins: 200, tools: { drill: 0, box: 0, mallet: 0, magnet: 0 }, max: 1, lv: {}, ex: {}, end: { easy: 1, normal: 1, hard: 1, insane: 1 }, name: '', run: null, shift: null, rank: 1, toys: [], draft: null, bak: { n: 0, day: '' }, seen: {},
-      daily: { done: '', streak: 0, gift: '', giftDay: 0 }, set: { sfx: 1, music: 1, vib: 1, calm: 0, hint: 1, remind: 1 },
+      daily: { done: '', streak: 0, gift: '', giftDay: 0 }, set: { sfx: 1, music: 1, vib: 1, calm: 0, hint: 1, remind: 1, hd: 1 },
       stat: { screws: 0, boxes: 0, wins: 0, fails: 0, tools: 0 }, look: { own: { enamel: 1 }, use: 'enamel' }, theme: { own: { stall: 1 }, use: 'stall' }, chest: {}, stamps: {},
       rec: { streak: 0, best: 0, fast: 0, combo: 0, cool: 0, days: 0, shift: 0, toys: 0, full: 0, time: 0 } };
   },
@@ -1628,6 +1637,8 @@ const $ = s => document.querySelector(s);
 const lerp = (a, b, t) => a + (b - a) * t, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const easeOut = t => 1 - (1 - t) ** 3, easeIn = t => t * t * t, back = t => 1 + 2.7 * (t - 1) ** 3 + 1.7 * (t - 1) ** 2;
 let cv, g2, bg, V = { w: 390, h: 800 };
+/* screen pixels per point: phones have 2 to 3.5; above 3 nobody sees a difference */
+const sharp = () => clamp(devicePixelRatio || 1, 1, Store.data && !Store.data.set.hd ? 2 : 3), drop = c => { if (c) c.width = c.height = 1; };      // drop: iPhones run out of canvas memory if old pictures are kept
 function canvasOf(w, h) { const c = document.createElement('canvas'); c.width = Math.max(1, Math.ceil(w)); c.height = Math.max(1, Math.ceil(h)); return c; }
 function rr(g, x, y, w, h, r) { r = Math.min(r, w / 2, h / 2); g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
 
@@ -1636,7 +1647,7 @@ const G = {
   intro: 0, end: '', endT: 0, idle: 0, combo: 0, comboT: 0, auto: 0, autoT: 0, path: [], pad: 0, bulbs: 0, paused: false, hammer: null, later: [], dbg: {}, warnT: 0, started: 0,
 
   layout() {
-    const sa = getComputedStyle($('#sa')), st = parseFloat(sa.paddingTop) || 0, sb = parseFloat(sa.paddingBottom) || 0, w = innerWidth, h = innerHeight, d = clamp(devicePixelRatio || 1, 1, 2.5), sw = Math.min(w, clamp(h * .66, 340, 560));
+    const sa = getComputedStyle($('#sa')), st = parseFloat(sa.paddingTop) || 0, sb = parseFloat(sa.paddingBottom) || 0, w = innerWidth, h = $('#sa').offsetHeight || innerHeight, d = sharp(), sw = Math.min(w, clamp(h * .66, 340, 560));
     const bw = Math.min(94, (sw - 20 - 24) / 4), bh = bw * .74, top = 64 + st, by = top + 20 + bh / 2, ty = by + bh / 2 + 26, b0 = ty + 32, b1 = h - 96 - sb;
     V = { w, h, d, sw, st, sb, sx: (w - sw) / 2, top, bw, bh, by, ty, b0, b1, k: Math.max(.12, Math.min((sw - 14) / 900, (b1 - b0) / 1020)), cx: w / 2, cy: (b0 + b1) / 2, tl: w / 2 - bw * 2 - 12, tr: w / 2 + bw * 2 + 12 };
     cv.width = Math.round(w * d); cv.height = Math.round(h * d); cv.style.width = w + 'px'; cv.style.height = h + 'px';
@@ -1644,21 +1655,21 @@ const G = {
   },
   /* ---------- sprites ---------- */
   sprites() {
-    const q = V.k * V.d, m = 34;
+    const q = V.k * V.d, m = 34; if (G.ps) G.ps.forEach(p => drop(p.c)); if (G.hs) G.hs.forEach(p => { drop(p.head); drop(p.mark); });
     G.ps = G.L.plates.map((p, z) => {
       const [x0, y0, x1, y1] = p.bb, c = canvasOf((x1 - x0 + m * 2) * q, (y1 - y0 + m * 2) * q), g = c.getContext('2d'); g.scale(q, q); g.translate(m - x0, m - y0);
       g.save(); g.shadowColor = 'rgba(12,6,22,.42)'; g.shadowBlur = 20 * q; g.shadowOffsetY = 13 * q; trace(g, p.pts, p.hole); g.fillStyle = p.glass ? 'rgba(20,20,40,.10)' : '#000'; g.fill('evenodd'); g.restore();
       paintPlate(g, p, z); return { c, x: x0 - m, y: y0 - m, w: c.width / q, h: c.height / q };
     });
-    const R = SR * V.k * V.d * 1.25, pad = 3; G.hs = COLORS.map((_, i) => { const mk = f => { const c = canvasOf(R * 2 + pad * 2, R * 2 + pad * 2), g = c.getContext('2d'); g.translate(R + pad, R + pad); f(g, i, R); return c; }; return { head: mk(paintHead), mark: mk(paintMark) }; }); G.hr = (R + pad) / R;
+    const R = SR * V.k * V.d, pad = 3; G.hs = COLORS.map((_, i) => { const mk = f => { const c = canvasOf(R * 2 + pad * 2, R * 2 + pad * 2), g = c.getContext('2d'); g.translate(R + pad, R + pad); f(g, i, R); return c; }; return { head: mk(paintHead), mark: mk(paintMark) }; }); G.hr = (R + pad) / R;
   },
   paintBg() {
-    const C = Look.bench(G.L ? G.L.ch : 0, G.L && G.L.dark), { w, h, d, sx, sw } = V; bg = canvasOf(w * d, h * d); const g = bg.getContext('2d'); g.scale(d, d);
+    const C = Look.bench(G.L ? G.L.ch : 0, G.L && G.L.dark), { w, h, d, sx, sw } = V; drop(bg); drop(G.chalk); G.chalk = null; bg = canvasOf(cv.width, cv.height); document.documentElement.style.setProperty('--edge', G.L && G.L.dark && G.scene === 'game' ? INK : Look.stripes(false)[0]); const g = bg.getContext('2d'); g.scale(d, d);
     const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, C.deep); gr.addColorStop(.3, C.bench); gr.addColorStop(1, C.deep); g.fillStyle = gr; g.fillRect(0, 0, w, h);
     const gl = g.createRadialGradient(w / 2, h * .42, 20, w / 2, h * .42, Math.max(w, h) * .55); gl.addColorStop(0, 'rgba(255,232,170,.20)'); gl.addColorStop(1, 'rgba(255,232,170,0)'); g.fillStyle = gl; g.fillRect(0, 0, w, h);
     Look.pattern(g, Store.data.theme.use, w, h, V.top + 34);
     if (G.L) {                           // chalk plan of the toy on the bench
-      G.chalk = canvasOf(w * d, h * d); const c = G.chalk.getContext('2d'); c.scale(d, d); c.translate(V.cx, V.cy); c.scale(V.k, V.k); c.lineJoin = 'round'; c.lineWidth = 4; c.setLineDash([16, 12]); c.strokeStyle = 'rgba(255,255,255,.32)';
+      G.chalk = canvasOf(cv.width, cv.height); const c = G.chalk.getContext('2d'); c.scale(d, d); c.translate(V.cx, V.cy); c.scale(V.k, V.k); c.lineJoin = 'round'; c.lineWidth = 4; c.setLineDash([16, 12]); c.strokeStyle = 'rgba(255,255,255,.32)';
       for (const p of G.L.plates) { trace(c, p.pts, p.hole); c.stroke(); }
     }
   },
@@ -1840,7 +1851,7 @@ const G = {
       g.fillStyle = '#9AA6B5'; g.beginPath(); g.moveTo(x - w, y); g.lineTo(x + w, y); g.lineTo(x + w * .8, y + l * .82); g.lineTo(x, y + l * 1.12); g.lineTo(x - w * .8, y + l * .82); g.closePath(); g.fill();
       g.strokeStyle = '#5E6878'; g.lineWidth = Math.max(1, r * .13); const o = (rot * 3) % 1; for (let i = 0; i < 5; i++) { const q = y + l * ((i + (o < 0 ? o + 1 : o)) / 5) * .85; g.beginPath(); g.moveTo(x - w, q); g.lineTo(x + w, q + r * .16); g.stroke(); } y -= r * .3 * lift;
     }
-    g.drawImage(G.hs[c].head, x - z, y - z, z * 2, z * 2); g.save(); g.translate(x, y); g.rotate(rot); g.drawImage(G.hs[c].mark, -z, -z, z * 2, z * 2); g.restore();
+    const o = G.hs[c].head, d = V.d; if (g === g2 && !G.hero && Math.abs(z * 2 * d - o.width) < 1.5) { x = (Math.round((x - z) * d) + o.width / 2) / d; y = (Math.round((y - z) * d) + o.height / 2) / d; g.drawImage(o, x - o.width / 2 / d, y - o.height / 2 / d, o.width / d, o.height / d); } else g.drawImage(o, x - z, y - z, z * 2, z * 2); g.save(); g.translate(x, y); g.rotate(rot); g.drawImage(G.hs[c].mark, -z, -z, z * 2, z * 2); g.restore();
   },
   drawBox(g, b, q) {
     const w = V.bw, h = V.bh, c = COLORS[b.c].hex; g.save(); g.globalAlpha = q.a; g.translate(q.x, q.y); g.rotate(q.r); g.scale(q.s, q.s);
@@ -1893,7 +1904,7 @@ const G = {
     if (L.key[i] >= 0 && !s.gone[L.key[i]]) { g.save(); g.translate(x + r * .85, y + r * .75); g.rotate(.7 + Math.sin(G.t * 3 + i) * .15); const z = r * .5; for (const [c, w] of [[INK, z * .8], ['#FFC53A', z * .4]]) { g.strokeStyle = c; g.lineWidth = w; g.lineCap = 'round'; g.beginPath(); g.arc(0, 0, z * .5, 0, TAU); g.moveTo(0, z * .5); g.lineTo(0, z * 2); g.moveTo(0, z * 1.95); g.lineTo(z * .6, z * 1.95); g.moveTo(0, z * 1.4); g.lineTo(z * .5, z * 1.4); g.stroke(); } g.restore(); }
   },
   draw() {
-    const g = g2, { d, w, h, k } = V, L = G.L, s = G.s; g.setTransform(d, 0, 0, d, 0, 0); g.drawImage(bg, 0, 0, w, h); if (!L) return;
+    const g = g2, { d, w, h, k } = V, L = G.L, s = G.s; g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(bg, 0, 0); g.setTransform(d, 0, 0, d, 0, 0); if (!L) return;
     const sh = FX.shake, ox = sh ? (Math.random() - .5) * sh * 2 : 0, oy = sh ? (Math.random() - .5) * sh * 2 : 0, H = G.hero;
     if (G.chalk && H < .5) { g.globalAlpha = (1 - H * 2); g.drawImage(G.chalk, 0, 0, w, h); g.globalAlpha = 1; }
     g.save(); g.translate(ox, oy);
@@ -1916,7 +1927,8 @@ const G = {
           if (v.st === 'rest' && G.scene === 'game' && H < .05 && fresh > 1) { const a = G.s.tick * p.turn * RAD + p.turn * RAD; g.save(); g.translate(...p.hub); g.rotate(a); g.translate(-p.hub[0], -p.hub[1]); trace(g, p.pts); g.setLineDash([15, 13]); g.lineWidth = 6; g.strokeStyle = 'rgba(255,255,255,.72)'; g.stroke(); g.restore(); }
           g.translate(...p.hub); g.rotate(v.ta); g.translate(-p.hub[0], -p.hub[1]);
         }
-        g.drawImage(sp.c, sp.x, sp.y, sp.w, sp.h);
+        if (v.st === 'rest' && kk === 1 && !p.turn && !H && !sh) { const m = g.getTransform(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(sp.c, Math.round((V.cx + sp.x * k) * d), Math.round((V.cy + sp.y * k) * d)); g.setTransform(m); }      // on whole pixels, so edges stay crisp
+        else g.drawImage(sp.c, sp.x, sp.y, sp.w, sp.h);
         for (const i of L.ps[q]) if (s.gone[i] && G.sv[i].st !== 'board') { const z = L.screws[i]; g.fillStyle = 'rgba(20,10,20,.62)'; g.beginPath(); g.arc(z.x, z.y, SR * .5, 0, TAU); g.fill(); g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 4; g.beginPath(); g.arc(z.x, z.y + 2, SR * .5, .4, Math.PI - .4); g.stroke(); }
         if (v.red > 0 || G.mode === 'mallet') { trace(g, p.pts, p.hole); g.strokeStyle = v.red > 0 ? `rgba(255,50,60,${v.red})` : `rgba(255,214,90,${.55 + .4 * Math.sin(G.t * 6)})`; g.lineWidth = 13; g.stroke(); }
         g.restore();
@@ -2062,7 +2074,7 @@ const UI = {
     const l = Stamps.check(); if (!l.length) return; setTimeout(() => { UI.toast(l.length === 1 ? `Stamp earned: ${l[0]}. +${STAMP_PAY} coins` : `${l.length} stamps earned. +${STAMP_PAY * l.length} coins`, 1); Snd.play('key'); UI.coins(); }, delay);
   },
   resize() {
-    G.layout(); const a = $('.logo').getBoundingClientRect().bottom || 200, b = innerHeight - V.sb - ($('.foot').offsetHeight || 180) - 26, H = Math.max(120, b - a - 22); let bb = [0, 0, 0, 0]; if (G.L) bb = [0, Math.min(...G.L.plates.map(p => p.bb[1])), 0, Math.max(...G.L.plates.map(p => p.bb[3]))];
+    G.layout(); const a = $('.logo').getBoundingClientRect().bottom || 200, b = V.h - V.sb - ($('.foot').offsetHeight || 180) - 26, H = Math.max(120, b - a - 22); let bb = [0, 0, 0, 0]; if (G.L) bb = [0, Math.min(...G.L.plates.map(p => p.bb[1])), 0, Math.max(...G.L.plates.map(p => p.bb[3]))];
     const th = (bb[3] - bb[1]) * V.k || 400; UI.heroS = clamp(H / (th + 26), .25, 1); UI.heroY = a + 26 + H / 2 - (bb[1] + bb[3]) / 2 * V.k * UI.heroS; const dv = $('#devb'); dv.style.left = (Math.max(0, (V.w - 560) / 2) + 61) + 'px';
   },
   /* ---------- home ---------- */
@@ -2201,8 +2213,9 @@ const UI = {
     if (ev === 'box' && n === 1) { G.tip = null; UI.tstep = 3; say('Packed! Now clear the rest of the sign.'); setTimeout(() => { if (G.L.n === 1) say(''); }, 2600); D.seen.t1 = 1; Store.save(); }
   },
   /* ---------- full screens ---------- */
-  screen(t, html) { Move.stop(); $('#scTitle').textContent = t; $('#body').innerHTML = `<div class="in">${html}</div>`; $('#body').scrollTop = 0; $('#screen').hidden = false; G.cover = true; UI.coins(); },
-  closeScreen(q) { Move.stop(); G.cover = false; if ($('#screen').hidden) return; $('#screen').hidden = true; $('#body').innerHTML = ''; if (UI.io) UI.io.disconnect(); if (q !== 1) UI.home(); },
+  tidy() { document.querySelectorAll('#body canvas').forEach(drop); },
+  screen(t, html) { Move.stop(); UI.tidy(); $('#scTitle').textContent = t; $('#body').innerHTML = `<div class="in">${html}</div>`; $('#body').scrollTop = 0; $('#screen').hidden = false; G.cover = true; UI.coins(); },
+  closeScreen(q) { Move.stop(); G.cover = false; if ($('#screen').hidden) return; $('#screen').hidden = true; UI.tidy(); $('#body').innerHTML = ''; if (UI.io) UI.io.disconnect(); if (q !== 1) UI.home(); },
   toys(tab = 'main') {
     if (tab === 'mine') return UI.mine(); const D = Store.data, X = tab === 'expert', book = X ? D.ex : D.lv, first = X ? 1 : 0, chs = CHAPTERS.slice(0, BAKED.length / 10); let tot = 0;
     const h = chs.slice(first).map((c, i) => {
@@ -2334,11 +2347,11 @@ const UI = {
   },
   settings() {
     const D = Store.data, S = D.set, sw = (k, t, s) => `<div class="row"><span>${t}${s ? `<small>${s}</small>` : ''}</span><button class="sw" role="switch" aria-checked="${!!S[k]}" aria-label="${t}" data-k="${k}"></button></div>`;
-    UI.screen('Settings', `<div class="set">${sw('sfx', 'Sound')}${sw('music', 'Music')}${sw('vib', 'Vibration', 'Phones that support it')}${sw('hint', 'Idle hint', 'Wiggles a useful screw after a pause')}${sw('calm', 'Calm effects', 'No screen shake, fewer particles')}${sw('remind', 'Backup reminder', 'Asks you to copy a save code every 20 levels')}
+    UI.screen('Settings', `<div class="set">${sw('sfx', 'Sound')}${sw('music', 'Music')}${sw('vib', 'Vibration', 'Phones that support it')}${sw('hint', 'Idle hint', 'Wiggles a useful screw after a pause')}${sw('hd', 'Sharp graphics', 'Turn off if the game feels slow')}${sw('calm', 'Calm effects', 'No screen shake, fewer particles')}${sw('remind', 'Backup reminder', 'Asks you to copy a save code every 20 levels')}
     <h3>Offline</h3><p id="sOff">${Off.text()}</p>
     <h3>Save data</h3><p>This is ${esc(Store.who(D, Store.slot))}. Other players are on the Players page.</p><p>${Store.blocked ? 'This browser blocks storage, so progress is lost when you close the page. Copy a save code to keep it.' : `Progress saves by itself on this device after every move, in two places.${Store.last ? ` Last saved at ${new Date(Store.last).toTimeString().slice(0, 5)}.` : ''} ${D.bak.day ? 'Last save code copied on ' + D.bak.day + '.' : 'You have not copied a save code yet.'}`}</p><button class="btn leaf sm" id="sMove" style="width:100%;margin-bottom:10px">Move to another phone by QR</button><div class="pair"><button class="btn sun sm" id="sCopy">Copy save code</button><button class="btn sm" id="sLoad">Load a code</button></div><textarea id="sBox" placeholder="Paste a save code here, then tap Load a code" aria-label="Save code" spellcheck="false"></textarea>${Move.before() ? '<button class="btn sm" id="sBack" style="width:100%;margin-top:12px">Bring back the progress I replaced</button>' : ''}<button class="btn red sm" id="sReset" style="width:100%;margin-top:12px">Erase ${esc(Store.who(D, Store.slot))}</button>
     <h3>About</h3><p>Bolt Bazaar ${VERSION} by Zuuussss. Fonts: Bungee and Baloo 2, SIL Open Font License. QR: jsQR (Apache 2.0), qrcode-generator and fflate (MIT).</p></div>`);
-    $('#body').onclick = e => { const b = e.target.closest('.sw'); if (!b) return; const k = b.dataset.k; S[k] = S[k] ? 0 : 1; b.setAttribute('aria-checked', !!S[k]); Store.save(); Snd.start(); Snd.sync(); Snd.play('ui'); };
+    $('#body').onclick = e => { const b = e.target.closest('.sw'); if (!b) return; const k = b.dataset.k; S[k] = S[k] ? 0 : 1; b.setAttribute('aria-checked', !!S[k]); Store.save(); Snd.start(); Snd.sync(); Snd.play('ui'); if (k === 'hd') UI.resize(); };
     $('#sCopy').onclick = () => { const c = UI.backed(); $('#sBox').value = c; UI.copy(c, 'Save code copied'); };
     $('#sLoad').onclick = () => { const v = $('#sBox').value, d = Store.read(v); if (!d) { Snd.play('no'); UI.toast(/^\s*BT1/.test(v) ? 'That is a toy code. Load it in Toys, My toys.' : 'That code is not complete. Copy it again.'); return; } Move.use(d); };
     $('#sMove').onclick = () => { Snd.start(); Snd.play('ui'); Move.page(); }; const old = Move.before(); if (old) $('#sBack').onclick = () => UI.sure('Bring it back?', `${esc(Store.who(old, Store.slot))}: ${Move.say(old)}. It replaces what is here now.`, 'Bring it back', () => Move.use(old));
@@ -2369,7 +2382,7 @@ const Mk = {
   close() { Mk.keep(); Mk.open = false; $('#maker').hidden = true; UI.toys('mine'); },
   keep() { const t = Mk.id && Store.data.toys.find(t => t.id === Mk.id), same = t && JSON.stringify(t.p) === JSON.stringify(Mk.p); Store.data.draft = Mk.p.length && !same ? { id: Mk.id, name: Mk.name, lvl: Mk.lvl, p: Mk.p } : null; Store.save(); },
   /* ---------- view ---------- */
-  size() { const c = $('#mk'), b = c.parentNode, d = clamp(devicePixelRatio || 1, 1, 2.5); const w = b.clientWidth, h = b.clientHeight; c.width = w * d; c.height = h * d; c.style.width = w + 'px'; c.style.height = h + 'px'; Mk.v = { w, h, d, k: Math.max(.1, Math.min((w - 60) / MAKER.w, (h - 34) / MAKER.h)) }; Mk.paint(); },
+  size() { const c = $('#mk'), b = c.parentNode, d = sharp(); const w = b.clientWidth, h = b.clientHeight; c.width = w * d; c.height = h * d; c.style.width = w + 'px'; c.style.height = h + 'px'; Mk.v = { w, h, d, k: Math.max(.1, Math.min((w - 60) / MAKER.w, (h - 34) / MAKER.h)) }; Mk.paint(); },
   at(e) { const r = $('#mk').getBoundingClientRect(); return [(e.clientX - r.left - Mk.v.w / 2) / Mk.v.k, (e.clientY - r.top - Mk.v.h / 2) / Mk.v.k]; },
   paint() { if (Mk.raf) return; Mk.raf = requestAnimationFrame(() => { Mk.raf = 0; if (Mk.open) Mk.draw(); }); },
   handles() {                            // turn, width and height grips of the chosen piece, kept inside the view
@@ -2380,11 +2393,11 @@ const Mk = {
     const { k, d } = Mk.v, z = k * d, id = [q[0], q[3], q[4], q[5], q[6], q[7], i, z].join(), old = Mk.pics.get(id); if (old) return old;
     const pts = pieceShape([q[0], 0, 0, ...q.slice(3)]), b = Geo.bbox(pts), m = 32, c = canvasOf((b[2] - b[0] + m * 2) * z, (b[3] - b[1] + m * 2) * z), g = c.getContext('2d'); g.scale(z, z); g.translate(m - b[0], m - b[1]);
     g.save(); g.shadowColor = 'rgba(10,5,20,.35)'; g.shadowBlur = 14 * z; g.shadowOffsetY = 10 * z; trace(g, pts); g.fillStyle = q[7] ? 'rgba(0,0,0,.05)' : '#000'; g.fill(); g.restore(); paintPlate(g, { pts, col: q[6], glass: q[7], bb: b }, i);
-    const o = { c, x: b[0] - m, y: b[1] - m, w: c.width / z, h: c.height / z }; if (Mk.pics.size > 90) Mk.pics.clear(); Mk.pics.set(id, o); return o;
+    const o = { c, x: b[0] - m, y: b[1] - m, w: c.width / z, h: c.height / z }; if (Mk.pics.size > 48) { Mk.pics.forEach(p => drop(p.c)); Mk.pics.clear(); } Mk.pics.set(id, o); return o;
   },
   draw() {
     const g = $('#mk').getContext('2d'), { w, h, d, k } = Mk.v, id = [w, h, d, Store.data.theme.use].join(); g.setTransform(d, 0, 0, d, 0, 0);
-    if (Mk.bgId !== id) { Mk.bgId = id; Mk.bg = canvasOf(w * d, h * d); const b = Mk.bg.getContext('2d'); b.scale(d, d); b.fillStyle = Look.bench(4, false).bench; b.fillRect(0, 0, w, h); Look.pattern(b, Store.data.theme.use, w, h, 0); } g.drawImage(Mk.bg, 0, 0, w, h);
+    if (Mk.bgId !== id) { Mk.bgId = id; drop(Mk.bg); Mk.bg = canvasOf(w * d, h * d); const b = Mk.bg.getContext('2d'); b.scale(d, d); b.fillStyle = Look.bench(4, false).bench; b.fillRect(0, 0, w, h); Look.pattern(b, Store.data.theme.use, w, h, 0); } g.drawImage(Mk.bg, 0, 0, w, h);
     g.translate(w / 2, h / 2); g.scale(k, k); g.lineWidth = 3; g.setLineDash([14, 12]); g.strokeStyle = 'rgba(255,255,255,.38)'; g.strokeRect(-MAKER.w / 2, -MAKER.h / 2, MAKER.w, MAKER.h); const D = Mk.drag, mid = D && D.snap; g.strokeStyle = mid ? '#FFD257' : 'rgba(255,255,255,.16)'; g.beginPath(); g.moveTo(0, -MAKER.h / 2); g.lineTo(0, MAKER.h / 2); g.stroke(); g.setLineDash([]);
     if (!Mk.p.length) { g.fillStyle = 'rgba(255,241,214,.92)'; g.textAlign = 'center'; g.font = `700 ${17 / k}px "Baloo 2", sans-serif`; g.fillText('Tap a shape to start your toy', 0, -6 / k); g.fillText('Later pieces go on top', 0, 20 / k); }
     Mk.p.forEach((q, i) => { const o = Mk.sprite(q, i); g.drawImage(o.c, q[1] + o.x, q[2] + o.y, o.w, o.h); });
@@ -2570,7 +2583,7 @@ function start(hot) {
   if (matchMedia('(prefers-reduced-motion:reduce)').matches && !Store.data.seen.rm) { Store.data.seen.rm = 1; Store.data.set.calm = 1; }
   cv = $('#cv'); g2 = cv.getContext('2d'); UI.init(); Dev.init(); Off.init(); G.layout(); UI.home(); G.hero = 1; UI.stamps(900);
   cv.addEventListener('pointerdown', e => { e.preventDefault(); const n = G.log.length; G.press(e.clientX, e.clientY); if (G.log.length > n) UI.tut('tap'); });
-  addEventListener('resize', () => UI.resize()); addEventListener('contextmenu', e => { if (!e.target.closest('textarea,input')) e.preventDefault(); });
+  addEventListener('resize', () => UI.resize()); if (window.ResizeObserver) new ResizeObserver(() => { if ($('#sa').offsetHeight !== V.h) UI.resize(); }).observe($('#sa'), { box: 'border-box' });      // iPhones report the real height a moment after opening addEventListener('contextmenu', e => { if (!e.target.closest('textarea,input')) e.preventDefault(); });
   document.addEventListener('visibilitychange', () => { G.hidden = document.hidden; G.last = 0; if (Snd.ac) document.hidden ? Snd.ac.suspend() : Snd.ac.resume(); if (document.hidden) { Move.stop(); Store.save(); Vault.flush(); } else { UI.catchUp(); Off.look(); } });
   addEventListener('pagehide', () => { Store.save(); Vault.flush(); }); for (const t of ['pageshow', 'focus', 'storage']) addEventListener(t, () => { if (!document.hidden) UI.catchUp(); }); addEventListener('pointerdown', Off.keep, { once: true });
   addEventListener('keydown', e => { if (e.key === 'Escape') { if (!$('#dev').hidden) Dev.close(); else if (!$('#veil').hidden) return; else if (Mk.open) Mk.close(); else if (!$('#screen').hidden) UI.closeScreen(); else if (G.scene === 'game' && $('#veil').hidden) UI.pause(); } if (DEV_BUTTON && e.key === '`') $('#dev').hidden ? Dev.open() : Dev.close(); });
