@@ -1,6 +1,6 @@
 /* Bolt Bazaar offline worker. Keeps every game file on the device.
    The build stamp changes with each release, so phones fetch the new files once. */
-const BUILD = '2.2-dd703b2e', CACHE = 'bolt-bazaar-' + BUILD;
+const BUILD = '1.6-f1bc1e70', CACHE = 'bolt-bazaar-' + BUILD;
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('bolt-bazaar-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
